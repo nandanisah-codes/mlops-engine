@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# downloaded or generated, never commit these
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+mlruns/
+mlflow.db
