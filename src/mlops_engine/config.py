@@ -82,3 +82,8 @@ DRIFT_RECORD_MIN_SECONDS = 60  # the API saves at most one drift record per minu
 PROMOTION_MARGIN = 0.002
 # ...and only if there are at least this many requests newer than the champion's training data.
 MIN_COMPARISON_ROWS = 200
+
+# ---- Admin key -------------------------------------------------------------
+# Rollback and reload through the API need this key. The key itself is never stored in
+# the code: set it as an environment variable. If it is not set, those actions are off.
+ADMIN_KEY_ENV = "ADMIN_API_KEY"

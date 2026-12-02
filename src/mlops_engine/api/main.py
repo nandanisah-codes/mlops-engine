@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 
-from mlops_engine import config
+from mlops_engine import admin, config
 from mlops_engine.api.schemas import (
     DriftHistoryResponse,
     DriftResponse,
@@ -176,6 +176,53 @@ def create_app(model_path: Path | None = None, reference_path: Path | None = Non
     def drift_history(limit: int = Query(20, ge=1, le=200)):
         """The most recent saved drift checks, newest first."""
         return DriftHistoryResponse(records=read_history(history_path, limit))
+
+    # ---- model versions: read-only view, and key-protected actions ----------------------
+
+    models_dir = model_path.parent
+
+    def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
+        try:
+            admin.require_admin(x_admin_key)
+        except admin.AdminError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    def swap_in(loaded: dict) -> None:
+        """Start serving a newly loaded model. Predictions in flight finish first."""
+        state: ServiceState = app.state.service
+        with state.lock:
+            state.model = loaded["model"]
+            state.reference_stats = loaded["reference_stats"]
+            state.slow_threshold_hours = loaded["slow_threshold_hours"]
+
+    @app.get("/registry", tags=["registry"])
+    def registry_view(limit: int = Query(20, ge=1, le=200)):
+        """Which model version is live, all versions, and recent promotions/rollbacks."""
+        return admin.registry_overview(models_dir, limit)
+
+    @app.post("/admin/rollback", tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_rollback(reason: str = Query("rollback via API", max_length=200)):
+        """Go back to the previous model version and start serving it. Needs X-Admin-Key."""
+        try:
+            result, loaded = admin.rollback_live(
+                models_dir, model_path, reference_path, metrics_path, reason
+            )
+        except admin.AdminError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        swap_in(loaded)
+        return result
+
+    @app.post("/admin/reload", tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_reload():
+        """Load the model files now on disk (after a promotion). Needs X-Admin-Key."""
+        try:
+            result, loaded = admin.reload_live(
+                models_dir, model_path, reference_path, metrics_path
+            )
+        except admin.AdminError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        swap_in(loaded)
+        return result
 
     return app
 
