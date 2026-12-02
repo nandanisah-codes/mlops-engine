@@ -10,10 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 
 from mlops_engine import config
 from mlops_engine.api.schemas import (
+    DriftHistoryResponse,
     DriftResponse,
     HealthResponse,
     PredictionRequest,
@@ -21,6 +22,7 @@ from mlops_engine.api.schemas import (
 )
 from mlops_engine.drift import check_drift
 from mlops_engine.model_io import ModelLoadError, ModelNotFoundError, load_json, load_model
+from mlops_engine.monitoring import read_history, record_drift_check
 
 logger = logging.getLogger("mlops_engine.api")
 
@@ -37,6 +39,7 @@ class ServiceState:
         self.total_predictions = 0
         self.latencies_ms: deque[float] = deque(maxlen=500)
         self.recent_inputs: deque[dict] = deque(maxlen=config.DRIFT_WINDOW_SIZE)
+        self.last_drift_record: float | None = None
         self.lock = threading.Lock()
 
     def record(self, row: dict, latency_ms: float) -> None:
@@ -56,6 +59,8 @@ def create_app(model_path: Path | None = None, reference_path: Path | None = Non
     model_path = Path(model_path) if model_path else config.MODEL_PATH
     reference_path = Path(reference_path) if reference_path else config.REFERENCE_STATS_PATH
     metrics_path = model_path.parent / "metrics.json"
+    history_path = model_path.parent / "drift_history.jsonl"
+    alerts_path = model_path.parent / "alerts.log"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -148,11 +153,29 @@ def create_app(model_path: Path | None = None, reference_path: Path | None = Non
             )
 
         report = check_drift(state.reference_stats, pd.DataFrame(recent))
+
+        # Save the check, but at most once a minute so the history file stays readable.
+        now = time.monotonic()
+        with state.lock:
+            due = (
+                state.last_drift_record is None
+                or now - state.last_drift_record >= config.DRIFT_RECORD_MIN_SECONDS
+            )
+            if due:
+                state.last_drift_record = now
+        if due:
+            record_drift_check(report, history_path, alerts_path, source="api")
+
         return DriftResponse(
             status="drift_detected" if report["drift_detected"] else "ok",
             min_rows_required=config.DRIFT_MIN_ROWS,
             **report,
         )
+
+    @app.get("/drift/history", response_model=DriftHistoryResponse, tags=["monitoring"])
+    def drift_history(limit: int = Query(20, ge=1, le=200)):
+        """The most recent saved drift checks, newest first."""
+        return DriftHistoryResponse(records=read_history(history_path, limit))
 
     return app
 

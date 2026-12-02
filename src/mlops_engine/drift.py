@@ -81,21 +81,32 @@ def main() -> None:
     """Command line: check a CSV of newer requests against the saved training summary."""
     from mlops_engine.data import clean_and_label
     from mlops_engine.model_io import load_json
+    from mlops_engine.monitoring import record_drift_check
 
     parser = argparse.ArgumentParser(description="Check a CSV of 311 data for drift.")
     parser.add_argument("--data", default=str(config.MONITOR_DATA_PATH))
     parser.add_argument("--threshold", type=float, default=config.DRIFT_PSI_THRESHOLD)
+    parser.add_argument("--no-record", action="store_true", help="do not save history or alerts")
     args = parser.parse_args()
 
     reference = load_json(config.REFERENCE_STATS_PATH)
     current = clean_and_label(pd.read_csv(args.data))
     report = check_drift(reference, current, args.threshold)
+    if not args.no_record:
+        record_drift_check(
+            report, config.DRIFT_HISTORY_PATH, config.ALERTS_PATH, source=f"cli:{args.data}"
+        )
 
     print(f"Checked {report['n_rows']} rows against {reference['n_rows']} training rows")
     for name, info in report["features"].items():
         flag = "DRIFT" if info["drifted"] else "ok"
         print(f"  {name:<24} PSI = {info['psi']:<8} {flag}")
     print("Result:", "DRIFT DETECTED" if report["drift_detected"] else "no drift")
+
+    if not args.no_record:
+        if report["drift_detected"]:
+            print(f"ALERT saved to {config.ALERTS_PATH}")
+        print(f"Check saved to {config.DRIFT_HISTORY_PATH}")
     sys.exit(1 if report["drift_detected"] else 0)
 
 

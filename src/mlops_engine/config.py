@@ -16,6 +16,8 @@ MODELS_DIR = Path(os.getenv("MODELS_DIR", PROJECT_ROOT / "models"))
 MODEL_PATH = MODELS_DIR / "model.joblib"
 METRICS_PATH = MODELS_DIR / "metrics.json"
 REFERENCE_STATS_PATH = MODELS_DIR / "reference_stats.json"  # training-data summary for drift checks
+DRIFT_HISTORY_PATH = MODELS_DIR / "drift_history.jsonl"  # one line per drift check
+ALERTS_PATH = MODELS_DIR / "alerts.log"  # one line per drift alert
 
 # as_posix() keeps the URI valid on Windows too (forward slashes, no backslashes).
 MLFLOW_TRACKING_URI = os.getenv(
@@ -70,3 +72,4 @@ DRIFT_PSI_THRESHOLD = 0.2
 DRIFT_MIN_ROWS = 500       # don't judge drift on fewer recent requests than this
 DRIFT_MIN_CATEGORY_SHARE = 0.01  # categories rarer than 1% of training rows share one bucket
 DRIFT_WINDOW_SIZE = 1000   # the API remembers this many most recent inputs
+DRIFT_RECORD_MIN_SECONDS = 60  # the API saves at most one drift record per minute

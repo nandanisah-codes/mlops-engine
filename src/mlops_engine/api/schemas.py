@@ -95,3 +95,9 @@ class DriftResponse(BaseModel):
     threshold: float
     features: dict[str, FeatureDrift]
     drifted_features: list[str]
+
+
+class DriftHistoryResponse(BaseModel):
+    """The most recent drift checks, newest first."""
+
+    records: list[dict]
