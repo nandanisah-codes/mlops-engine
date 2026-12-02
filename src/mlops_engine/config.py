@@ -18,6 +18,8 @@ METRICS_PATH = MODELS_DIR / "metrics.json"
 REFERENCE_STATS_PATH = MODELS_DIR / "reference_stats.json"  # training-data summary for drift checks
 DRIFT_HISTORY_PATH = MODELS_DIR / "drift_history.jsonl"  # one line per drift check
 ALERTS_PATH = MODELS_DIR / "alerts.log"  # one line per drift alert
+REGISTRY_DIR = MODELS_DIR / "registry"  # saved model versions and which one is the champion
+AUDIT_LOG_PATH = MODELS_DIR / "audit_log.jsonl"  # every promotion, rejection and rollback
 
 # as_posix() keeps the URI valid on Windows too (forward slashes, no backslashes).
 MLFLOW_TRACKING_URI = os.getenv(
@@ -73,3 +75,10 @@ DRIFT_MIN_ROWS = 500       # don't judge drift on fewer recent requests than thi
 DRIFT_MIN_CATEGORY_SHARE = 0.01  # categories rarer than 1% of training rows share one bucket
 DRIFT_WINDOW_SIZE = 1000   # the API remembers this many most recent inputs
 DRIFT_RECORD_MIN_SECONDS = 60  # the API saves at most one drift record per minute
+
+# ---- Model promotion -------------------------------------------------------
+# A new ("challenger") model replaces the current ("champion") one only if its ROC-AUC is
+# higher by at least this margin, measured on the same recent requests.
+PROMOTION_MARGIN = 0.002
+# ...and only if there are at least this many requests newer than the champion's training data.
+MIN_COMPARISON_ROWS = 200
